@@ -1,0 +1,60 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Build
+        run: |
+          echo "Isi repo:"; ls -la
+          F=$(find . -name settings.gradle -not -path './.git/*' | head -1)
+          if [ -z "$F" ]; then
+            Z=$(ls *.zip 2>/dev/null | head -1)
+            if [ -n "$Z" ]; then
+              echo "Membuka zip: $Z"
+              mkdir -p _proj && unzip -oq "$Z" -d _proj
+              F=$(find _proj -name settings.gradle | head -1)
+            fi
+          fi
+          echo "settings.gradle: [$F]"
+          if [ -z "$F" ]; then
+            echo "### GAGAL: file project (FloatingApps.zip) belum ada di repository." >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+          cd "$(dirname "$F")"
+          set +e
+          gradle assembleDebug --no-daemon --stacktrace > "$GITHUB_WORKSPACE/build.log" 2>&1
+          CODE=$?
+          if [ $CODE -ne 0 ]; then
+            {
+              echo "### ALASAN GAGAL (screenshot bagian ini)"
+              echo '```'
+              grep -E "error:|What went wrong|Execution failed|Could not|not found|No such" -A4 "$GITHUB_WORKSPACE/build.log" | head -50
+              echo '---- 30 baris terakhir ----'
+              tail -30 "$GITHUB_WORKSPACE/build.log"
+              echo '```'
+            } >> $GITHUB_STEP_SUMMARY
+          fi
+          exit $CODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FloatingApps-APK
+          path: '**/build/outputs/apk/debug/*.apk'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
